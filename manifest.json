@@ -1,6 +1,6 @@
 {
-  "name": "LBDLH DEPENDIENTE DEMO",
-  "short_name": "DEPENDIENTE DEMO",
+  "name": "LBDLH Dependiente",
+  "short_name": "LBDLH Ventas",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#06132b",
