@@ -31,6 +31,17 @@ try {
 
   if (errors.length) throw new Error('Errores JavaScript durante el arranque: ' + errors.join(' | '));
 
+  const serviceWorkerReady = await page.evaluate(async () => {
+    if (!('serviceWorker' in navigator)) return false;
+    try { const registration = await navigator.serviceWorker.ready; return !!registration.active; }
+    catch { return false; }
+  });
+  if (!serviceWorkerReady) throw new Error('El service worker no quedó activo; la PWA no está preparada para trabajar offline.');
+  await page.context().setOffline(true);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => !!document.querySelector('header'));
+  await page.context().setOffline(false);
+
   const storage = await page.evaluate(() => {
     localStorage.setItem('__lbdlh_smoke__', 'ok');
     const value = localStorage.getItem('__lbdlh_smoke__');
