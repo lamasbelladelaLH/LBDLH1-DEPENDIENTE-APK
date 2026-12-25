@@ -24,6 +24,9 @@ try {
     for (const selector of ['header', '#operationStatus', '#openingFile', '#products', '#salesList', '#debtList']) {
       if (!(await page.locator(selector).count())) throw new Error('Falta elemento esencial del Dependiente: ' + selector);
     }
+    if ((await page.locator('body').innerText()).includes('Eliminar deudas de prueba seleccionadas')) {
+      throw new Error('El Dependiente conserva controles de eliminación exclusivos de pruebas.');
+    }
   }
 
   if (errors.length) throw new Error('Errores JavaScript durante el arranque: ' + errors.join(' | '));
