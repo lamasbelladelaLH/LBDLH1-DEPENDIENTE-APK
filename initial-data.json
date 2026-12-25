@@ -1,0 +1,21 @@
+{
+  "format": "LBDLH_DEPENDIENTE_BACKUP",
+  "schemaVersion": 1,
+  "createdAt": "2026-12-24T00:00:00.000Z",
+  "generatedAt": "2026-12-24T00:00:00.000Z",
+  "appVersion": "1.0.5-DEMO",
+  "data": {
+    "opening": null,
+    "products": [],
+    "cart": [],
+    "sales": [],
+    "next": 1,
+    "debts": [],
+    "debtCart": [],
+    "closedPeriods": [],
+    "isClosed": false,
+    "closeId": null,
+    "closeExportedAt": null,
+    "operator": "Operador demo"
+  }
+}
