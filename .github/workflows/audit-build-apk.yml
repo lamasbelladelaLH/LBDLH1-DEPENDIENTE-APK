@@ -1,0 +1,72 @@
+name: LBDLH Dependiente - Auditoría y APK
+on:
+  push:
+    branches:
+      - auditoria-correcciones-20261225
+    paths:
+      - "index.html"
+      - "manifest.json"
+      - "sw.js"
+      - "initial-data.json"
+      - "tests/**"
+      - ".github/workflows/audit-build-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install browser test runner
+        run: |
+          npm init -y
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Run browser smoke test
+        env:
+          APP_KIND: dependiente
+        run: |
+          python3 -m http.server 4173 --bind 127.0.0.1 >/tmp/lbdlh-server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID || true' EXIT
+          sleep 2
+          node tests/smoke.mjs
+      - name: Prepare PWA for Android
+        run: |
+          mkdir -p www
+          cp index.html manifest.json sw.js initial-data.json demo-icon.svg demo-logo.svg dependiente-icon-192.png dependiente-icon-512.png www/
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.lbdlh.dependiente",
+            "appName": "LBDLH Dependiente",
+            "webDir": "www"
+          }
+          EOF
+          npm install @capacitor/core@7 @capacitor/android@7
+          npm install --save-dev @capacitor/cli@7
+          npx cap add android
+          npx cap sync android
+      - name: Build debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LBDLH-DEPENDIENTE-debug-apk-auditoria
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
