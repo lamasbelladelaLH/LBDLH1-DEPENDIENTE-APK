@@ -59,6 +59,8 @@ jobs:
           npm install --save-dev @capacitor/cli@7
           npx cap add android
           npx cap sync android
+          python3 -m pip install pillow
+          python3 scripts/apply_android_launcher_icons.py www android
       - name: Build debug APK
         run: |
           cd android
