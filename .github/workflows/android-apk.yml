@@ -1,0 +1,84 @@
+name: LBDLH Dependiente - auditoria desde codigo fuente
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - auditoria-build-desde-main-20261226
+    paths:
+      - "index.html"
+      - "manifest.json"
+      - "sw.js"
+      - "dependiente-icon-192.png"
+      - "dependiente-icon-512.png"
+      - ".github/workflows/android-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Validate dependent inline JavaScript
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script(?![^>]*\\bsrc=)[^>]*>([\\s\\S]*?)</script>", html, re.I)
+          if not scripts:
+              raise SystemExit("No se encontraron scripts inline para validar")
+          for i, script in enumerate(scripts):
+              Path(f"/tmp/dependent-inline-{i}.js").write_text(script, encoding="utf-8")
+          print(f"Scripts inline encontrados: {len(scripts)}")
+          PY
+          for f in /tmp/dependent-inline-*.js; do node --check "$f"; done
+      - name: Prepare web source from repository root
+        run: |
+          mkdir -p www
+          cp index.html manifest.json sw.js www/
+          cp dependiente-icon-192.png dependiente-icon-512.png www/
+          for f in demo-icon.svg demo-logo.svg initial-data.json; do
+            if [ -f "$f" ]; then cp "$f" www/; fi
+          done
+          test -s www/index.html
+          test -s www/manifest.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LBDLH-DEPENDIENTE-source-auditoria
+          path: www/
+          retention-days: 14
+      - name: Prepare Capacitor Android project
+        run: |
+          npm init -y
+          npm install @capacitor/core@7 @capacitor/android@7
+          npm install --save-dev @capacitor/cli@7
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.lbdlh.ventasdependiente",
+            "appName": "LBDLH Dependiente",
+            "webDir": "www"
+          }
+          EOF
+          npx cap add android
+          npx cap sync android
+      - name: Build audit APK (debug signature only)
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LBDLH-DEPENDIENTE-auditoria-debug-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
