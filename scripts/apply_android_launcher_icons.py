@@ -16,8 +16,8 @@ manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 icons = manifest.get("icons", [])
 candidates = sorted(
     icons,
-    key=lambda item: int(re.search(r"(\\d+)", item.get("sizes", "0")).group(1))
-    if re.search(r"(\\d+)", item.get("sizes", "")) else 0,
+    key=lambda item: int(item.get("sizes", "0").split("x")[0])
+    if item.get("sizes", "0").split("x")[0].isdigit() else 0,
     reverse=True,
 )
 source = next((web / item["src"] for item in candidates
