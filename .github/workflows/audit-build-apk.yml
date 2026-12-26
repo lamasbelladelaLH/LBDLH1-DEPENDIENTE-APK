@@ -11,6 +11,7 @@ on:
       - "initial-data.json"
       - "tests/**"
       - ".github/workflows/audit-build-apk.yml"
+      - "scripts/**"
   workflow_dispatch:
 
 permissions:
