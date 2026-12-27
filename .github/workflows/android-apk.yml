@@ -161,8 +161,21 @@ jobs:
           <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/ic_launcher_background"/><foreground android:drawable="@drawable/ic_launcher_foreground"/></adaptive-icon>
           XML
           cp android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
-          grep -q 'android:name="android.intent.action.MAIN"' android/app/src/main/AndroidManifest.xml
-          sed -i 's/android:icon="@mipmap\/ic_launcher"/android:icon="@mipmap\/ic_launcher" android:roundIcon="@mipmap\/ic_launcher_round"/' android/app/src/main/AndroidManifest.xml
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          path="android/app/src/main/AndroidManifest.xml"
+          tree=ET.parse(path)
+          root=tree.getroot()
+          ns="{http://schemas.android.com/apk/res/android}"
+          app=root.find("application")
+          if app is None:
+              raise SystemExit("No se encontró <application> en AndroidManifest.xml")
+          app.set(ns+"icon","@mipmap/ic_launcher")
+          app.set(ns+"roundIcon","@mipmap/ic_launcher_round")
+          ET.register_namespace("android","http://schemas.android.com/apk/res/android")
+          tree.write(path,encoding="utf-8",xml_declaration=True)
+          ET.parse(path)
+          PY
       - name: Build audit APK (debug signature only)
         run: |
           cd android
