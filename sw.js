@@ -1,4 +1,4 @@
-const CACHE='lbdlh-demo-dependiente-20261224-r1-r2-9';
+const CACHE='lbdlh-demo-dependiente-20261227-r3';
 const CORE=['./','./index.html','./manifest.json','./demo-icon.svg','./demo-logo.svg','./initial-data.json','./dependiente-icon-192.png','./dependiente-icon-512.png']
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(CORE))));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('lbdlh-demo-dependiente-')&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
