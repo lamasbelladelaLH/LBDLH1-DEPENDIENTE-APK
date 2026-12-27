@@ -178,6 +178,7 @@ jobs:
           tree.write(path,encoding="utf-8",xml_declaration=True)
           ET.parse(path)
           PY
+      # Revalidacion de compilacion tras corregir registro del plugin nativo
       - name: Build audit APK (debug signature only)
         run: |
           cd android
