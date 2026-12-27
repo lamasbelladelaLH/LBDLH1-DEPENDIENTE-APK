@@ -141,13 +141,19 @@ jobs:
             }
           }
           JAVA
-          for spec in "mdpi 48" "hdpi 72" "xhdpi 96" "xxhdpi 144" "xxxhdpi 192"; do
-            set -- $spec
-            mkdir -p "android/app/src/main/res/mipmap-$1"
-            convert "dependiente-icon-512.png" -resize "$2x$2" "android/app/src/main/res/mipmap-$1/ic_launcher.png"
-            cp "android/app/src/main/res/mipmap-$1/ic_launcher.png" "android/app/src/main/res/mipmap-$1/ic_launcher_round.png"
-          done
-          convert "dependiente-icon-512.png" -resize 432x432 android/app/src/main/res/drawable-nodpi/ic_launcher_foreground.png
+          python -m pip install --disable-pip-version-check Pillow
+          python - <<'PY'
+          from PIL import Image
+          from pathlib import Path
+          source=Image.open("dependiente-icon-512.png").convert("RGBA")
+          for density,size in [("mdpi",48),("hdpi",72),("xhdpi",96),("xxhdpi",144),("xxxhdpi",192)]:
+              folder=Path("android/app/src/main/res")/f"mipmap-{density}"
+              folder.mkdir(parents=True,exist_ok=True)
+              icon=source.resize((size,size),Image.Resampling.LANCZOS)
+              icon.save(folder/"ic_launcher.png")
+              icon.save(folder/"ic_launcher_round.png")
+          Image.open("dependiente-icon-512.png").convert("RGBA").resize((432,432),Image.Resampling.LANCZOS).save("android/app/src/main/res/drawable-nodpi/ic_launcher_foreground.png")
+          PY
           cat > android/app/src/main/res/values/ic_launcher_background.xml <<'XML'
           <resources><color name="ic_launcher_background">#d71920</color></resources>
           XML
