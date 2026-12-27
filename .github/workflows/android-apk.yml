@@ -130,18 +130,27 @@ jobs:
             }
           }
           JAVA
-          MAIN_ACTIVITY="android/app/src/main/java/com/lbdlh/ventasdependiente/MainActivity.java"
-          test -f "$MAIN_ACTIVITY"
           python - <<'PY'
           from pathlib import Path
+          import re
           p=Path("android/app/src/main/java/com/lbdlh/ventasdependiente/MainActivity.java")
+          if not p.exists():
+              raise SystemExit(f"No existe la MainActivity generada: {p}")
           s=p.read_text(encoding="utf-8")
-          marker="super.onCreate(savedInstanceState);"
-          if marker not in s:
-              raise SystemExit("No se encontró onCreate en MainActivity generado por Capacitor")
           if "registerPlugin(LbdlhFileSavePlugin.class);" not in s:
-              s=s.replace(marker,"registerPlugin(LbdlhFileSavePlugin.class);\\n        "+marker,1)
+              pos=s.rfind("}")
+              if pos < 0 or "class MainActivity" not in s:
+                  raise SystemExit("No se pudo localizar la clase MainActivity para registrar el selector nativo")
+              method="""
+              @Override
+              public void onCreate(android.os.Bundle savedInstanceState) {
+                  registerPlugin(LbdlhFileSavePlugin.class);
+                  super.onCreate(savedInstanceState);
+              }
+          """
+              s=s[:pos]+method+s[pos:]
           p.write_text(s,encoding="utf-8")
+          print("Complemento nativo registrado en MainActivity existente")
           PY
           python -m pip install --disable-pip-version-check Pillow
           python - <<'PY'
