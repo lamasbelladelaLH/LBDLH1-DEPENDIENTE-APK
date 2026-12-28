@@ -1,6 +1,6 @@
 {
-  "name": "LBDLH DEPENDIENTE DEMO",
-  "short_name": "DEPENDIENTE DEMO",
+  "name": "LBDLH Dependiente · Auditoría",
+  "short_name": "LBDLH Dependiente Test",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#21060b",
