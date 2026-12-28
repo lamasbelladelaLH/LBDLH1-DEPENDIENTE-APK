@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - release/v1.0.5-final-prep-audit
+      - audit/file-save-chunked-20261228
     paths:
       - ".github/workflows/release-apk.yml"
 
