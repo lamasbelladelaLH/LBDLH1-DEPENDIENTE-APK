@@ -85,7 +85,7 @@ jobs:
           npx cap sync android
       - name: Integrate native Android file picker and branded launcher icon
         run: |
-          PKG_PATH="android/app/src/main/java/com/lbdlh/ventasdependiente"
+          PKG_PATH="android/app/src/main/java/com/lbdlh/ventasdependiente/nueva"
           mkdir -p "$PKG_PATH" android/app/src/main/res/drawable android/app/src/main/res/drawable-anydpi-v24 android/app/src/main/res/mipmap-anydpi-v26 android/app/src/main/res/values
           cat > "$PKG_PATH/LbdlhFileSavePlugin.java" <<'JAVA'
           package com.lbdlh.ventasdependiente.nueva;
@@ -171,9 +171,11 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           import re
-          p=Path("android/app/src/main/java/com/lbdlh/ventasdependiente/MainActivity.java")
-          if not p.exists():
-              raise SystemExit(f"No existe la MainActivity generada: {p}")
+          root=Path("android/app/src/main/java")
+          matches=list(root.rglob("MainActivity.java"))
+          if len(matches)!=1:
+              raise SystemExit(f"Se esperaba una MainActivity generada y se encontraron {len(matches)}: {matches}")
+          p=matches[0]
           s=p.read_text(encoding="utf-8")
           if "registerPlugin(LbdlhFileSavePlugin.class);" not in s:
               pos=s.rfind("}")
