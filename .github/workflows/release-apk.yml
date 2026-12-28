@@ -6,6 +6,7 @@ on:
     branches:
       - release/v1.0.5-final-prep-audit
       - audit/file-save-chunked-20261228
+      - recovery/new-signature-parallel-20261228
     paths:
       - ".github/workflows/release-apk.yml"
 
@@ -75,7 +76,7 @@ jobs:
           npm install --save-dev @capacitor/cli@7
           cat > capacitor.config.json <<'EOF'
           {
-            "appId": "com.lbdlh.ventasdependiente",
+            "appId": "com.lbdlh.ventasdependiente.nueva",
             "appName": "LBDLH Dependiente",
             "webDir": "www"
           }
@@ -87,7 +88,7 @@ jobs:
           PKG_PATH="android/app/src/main/java/com/lbdlh/ventasdependiente"
           mkdir -p "$PKG_PATH" android/app/src/main/res/drawable android/app/src/main/res/drawable-anydpi-v24 android/app/src/main/res/mipmap-anydpi-v26 android/app/src/main/res/values
           cat > "$PKG_PATH/LbdlhFileSavePlugin.java" <<'JAVA'
-          package com.lbdlh.ventasdependiente;
+          package com.lbdlh.ventasdependiente.nueva;
           import android.app.Activity;
           import android.content.Intent;
           import android.net.Uri;
