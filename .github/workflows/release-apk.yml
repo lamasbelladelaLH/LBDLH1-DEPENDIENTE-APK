@@ -167,7 +167,6 @@ jobs:
             }
           }
           JAVA
-          JAVA
           python - <<'PY'
           from pathlib import Path
           import re
