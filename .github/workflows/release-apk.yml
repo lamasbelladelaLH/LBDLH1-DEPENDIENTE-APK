@@ -192,9 +192,10 @@ jobs:
           STORE_PASSWORD: ${{ secrets.LBDLH_DEPENDIENTE_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.LBDLH_DEPENDIENTE_KEY_PASSWORD }}
         run: |
-          for name in KEYSTORE_B64 KEY_ALIAS STORE_PASSWORD KEY_PASSWORD; do
-            if [ -z "${!name}" ]; then echo "::error::Falta el secreto ${p}_$(echo "$name" | sed 's/KEYSTORE_BASE64/KEYSTORE_BASE64/;s/KEY_ALIAS/KEY_ALIAS/;s/STORE_PASSWORD/KEYSTORE_PASSWORD/;s/KEY_PASSWORD/KEY_PASSWORD/') en GitHub."; exit 1; fi
-          done
+          [ -n "$KEYSTORE_B64" ] || { echo "::error::Falta el secreto LBDLH_DEPENDIENTE_KEYSTORE_BASE64"; exit 1; }
+          [ -n "$KEY_ALIAS" ] || { echo "::error::Falta el secreto LBDLH_DEPENDIENTE_KEY_ALIAS"; exit 1; }
+          [ -n "$STORE_PASSWORD" ] || { echo "::error::Falta el secreto LBDLH_DEPENDIENTE_KEYSTORE_PASSWORD"; exit 1; }
+          [ -n "$KEY_PASSWORD" ] || { echo "::error::Falta el secreto LBDLH_DEPENDIENTE_KEY_PASSWORD"; exit 1; }
           echo "Se detectaron los datos de firma. No se generará una clave nueva."
       - name: Set Android versionCode and versionName
         run: |
