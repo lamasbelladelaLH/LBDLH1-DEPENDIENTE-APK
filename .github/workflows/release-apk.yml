@@ -1,0 +1,235 @@
+name: LBDLH Dependiente v1.0.5 — APK firmado
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - release/v1.0.5-final-prep-audit
+    paths:
+      - ".github/workflows/release-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Validate dependent inline JavaScript
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          class Scripts(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.items=[]
+                  self.current=None
+              def handle_starttag(self, tag, attrs):
+                  if tag.lower()=="script" and not dict(attrs).get("src"):
+                      self.current=[]
+              def handle_data(self, data):
+                  if self.current is not None:
+                      self.current.append(data)
+              def handle_endtag(self, tag):
+                  if tag.lower()=="script" and self.current is not None:
+                      self.items.append("".join(self.current))
+                      self.current=None
+          parser=Scripts()
+          parser.feed(Path("index.html").read_text(encoding="utf-8"))
+          if not parser.items:
+              raise SystemExit("No se encontraron scripts inline para validar")
+          for i, script in enumerate(parser.items):
+              Path(f"/tmp/dependent-inline-{i}.js").write_text(script, encoding="utf-8")
+          print(f"Scripts inline encontrados: {len(parser.items)}")
+          PY
+          for f in /tmp/dependent-inline-*.js; do node --check "$f"; done
+      - name: Prepare web source from repository root
+        run: |
+          mkdir -p www
+          cp index.html manifest.json sw.js www/
+          cp dependiente-icon-192.png dependiente-icon-512.png www/
+          for f in demo-icon.svg demo-logo.svg initial-data.json; do
+            if [ -f "$f" ]; then cp "$f" www/; fi
+          done
+          test -s www/index.html
+          test -s www/manifest.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LBDLH-DEPENDIENTE-source-auditoria
+          path: www/
+          retention-days: 14
+      - name: Prepare Capacitor Android project
+        run: |
+          npm init -y
+          npm install @capacitor/core@7 @capacitor/android@7
+          npm install --save-dev @capacitor/cli@7
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.lbdlh.ventasdependiente",
+            "appName": "LBDLH Dependiente",
+            "webDir": "www"
+          }
+          EOF
+          npx cap add android
+          npx cap sync android
+      - name: Integrate native Android file picker and branded launcher icon
+        run: |
+          PKG_PATH="android/app/src/main/java/com/lbdlh/ventasdependiente"
+          mkdir -p "$PKG_PATH" android/app/src/main/res/drawable android/app/src/main/res/drawable-anydpi-v24 android/app/src/main/res/mipmap-anydpi-v26 android/app/src/main/res/values
+          cat > "$PKG_PATH/LbdlhFileSavePlugin.java" <<'JAVA'
+          package com.lbdlh.ventasdependiente;
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.util.Base64;
+          import androidx.activity.result.ActivityResult;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.ActivityCallback;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+          import java.io.OutputStream;
+          @CapacitorPlugin(name = "LbdlhFileSave")
+          public class LbdlhFileSavePlugin extends Plugin {
+            @PluginMethod public void saveFile(PluginCall call) {
+              String name=call.getString("name");
+              String mime=call.getString("mimeType","application/octet-stream");
+              String data=call.getString("data");
+              if(name==null||name.trim().isEmpty()||data==null){call.reject("Faltan el nombre o los datos del archivo");return;}
+              Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);
+              intent.addCategory(Intent.CATEGORY_OPENABLE);
+              intent.setType(mime==null?"application/octet-stream":mime);
+              intent.putExtra(Intent.EXTRA_TITLE,name);
+              startActivityForResult(call,intent,"saveFileResult");
+            }
+            @ActivityCallback private void saveFileResult(PluginCall call, ActivityResult result) {
+              if(call==null)return;
+              if(result.getResultCode()!=Activity.RESULT_OK||result.getData()==null||result.getData().getData()==null){JSObject out=new JSObject();out.put("cancelled",true);call.resolve(out);return;}
+              Uri uri=result.getData().getData();
+              try {
+                String encoded=call.getString("data");
+                byte[] bytes=Base64.decode(encoded,Base64.DEFAULT);
+                try(OutputStream stream=getContext().getContentResolver().openOutputStream(uri,"w")){if(stream==null)throw new IllegalStateException("Android no pudo abrir el archivo de destino");stream.write(bytes);stream.flush();}
+                JSObject out=new JSObject();out.put("saved",true);out.put("uri",uri.toString());call.resolve(out);
+              } catch(Exception e){call.reject("No se pudo escribir el archivo: "+e.getMessage(),e);}
+            }
+          }
+          JAVA
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path("android/app/src/main/java/com/lbdlh/ventasdependiente/MainActivity.java")
+          if not p.exists():
+              raise SystemExit(f"No existe la MainActivity generada: {p}")
+          s=p.read_text(encoding="utf-8")
+          if "registerPlugin(LbdlhFileSavePlugin.class);" not in s:
+              pos=s.rfind("}")
+              if pos < 0 or "class MainActivity" not in s:
+                  raise SystemExit("No se pudo localizar la clase MainActivity para registrar el selector nativo")
+              method="""
+              @Override
+              public void onCreate(android.os.Bundle savedInstanceState) {
+                  registerPlugin(LbdlhFileSavePlugin.class);
+                  super.onCreate(savedInstanceState);
+              }
+          """
+              s=s[:pos]+method+s[pos:]
+          p.write_text(s,encoding="utf-8")
+          print("Complemento nativo registrado en MainActivity existente")
+          PY
+          python -m pip install --disable-pip-version-check Pillow
+          python - <<'PY'
+          from PIL import Image
+          from pathlib import Path
+          source=Image.open("dependiente-icon-512.png").convert("RGBA")
+          Path("android/app/src/main/res/drawable/ic_launcher_foreground.xml").unlink(missing_ok=True)
+          Path("android/app/src/main/res/drawable-anydpi-v24/ic_launcher_foreground.xml").unlink(missing_ok=True)
+          for density,size in [("mdpi",48),("hdpi",72),("xhdpi",96),("xxhdpi",144),("xxxhdpi",192)]:
+              folder=Path("android/app/src/main/res")/f"mipmap-{density}"
+              folder.mkdir(parents=True,exist_ok=True)
+              icon=source.resize((size,size),Image.Resampling.LANCZOS)
+              icon.save(folder/"ic_launcher.png")
+              icon.save(folder/"ic_launcher_round.png")
+          Image.open("dependiente-icon-512.png").convert("RGBA").resize((432,432),Image.Resampling.LANCZOS).save("android/app/src/main/res/drawable/lbdlh_launcher_foreground.png")
+          PY
+          cat > android/app/src/main/res/values/ic_launcher_background.xml <<'XML'
+          <resources><color name="ic_launcher_background">#d71920</color></resources>
+          XML
+          cat > android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'XML'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/ic_launcher_background"/><foreground android:drawable="@drawable/lbdlh_launcher_foreground"/></adaptive-icon>
+          XML
+          cp android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          path="android/app/src/main/AndroidManifest.xml"
+          tree=ET.parse(path)
+          root=tree.getroot()
+          ns="{http://schemas.android.com/apk/res/android}"
+          app=root.find("application")
+          if app is None:
+              raise SystemExit("No se encontró <application> en AndroidManifest.xml")
+          app.set(ns+"icon","@mipmap/ic_launcher")
+          app.set(ns+"roundIcon","@mipmap/ic_launcher_round")
+          ET.register_namespace("android","http://schemas.android.com/apk/res/android")
+          tree.write(path,encoding="utf-8",xml_declaration=True)
+          ET.parse(path)
+          PY
+      # Revalidacion de compilacion tras corregir registro del plugin nativo
+      - name: Verify original signing credentials
+        env:
+          KEYSTORE_B64: ${{ secrets.LBDLH_DEPENDIENTE_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.LBDLH_DEPENDIENTE_KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.LBDLH_DEPENDIENTE_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.LBDLH_DEPENDIENTE_KEY_PASSWORD }}
+        run: |
+          for name in KEYSTORE_B64 KEY_ALIAS STORE_PASSWORD KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then echo "::error::Falta el secreto ${p}_$(echo "$name" | sed 's/KEYSTORE_BASE64/KEYSTORE_BASE64/;s/KEY_ALIAS/KEY_ALIAS/;s/STORE_PASSWORD/KEYSTORE_PASSWORD/;s/KEY_PASSWORD/KEY_PASSWORD/') en GitHub."; exit 1; fi
+          done
+          echo "Se detectaron los datos de firma. No se generará una clave nueva."
+      - name: Set Android versionCode and versionName
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path("android/app/build.gradle")
+          s=p.read_text(encoding="utf-8")
+          s,n1=re.subn(r'versionCode\s+\d+', 'versionCode 105', s, count=1)
+          s,n2=re.subn(r'versionName\s+"[^"]+"', 'versionName "1.0.5"', s, count=1)
+          if n1!=1 or n2!=1: raise SystemExit("No se pudieron fijar versionCode 105 y versionName 1.0.5")
+          p.write_text(s,encoding="utf-8")
+          PY
+      - name: Build signed release APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease
+      - name: Sign and verify APK with the existing application key
+        env:
+          KEYSTORE_B64: ${{ secrets.LBDLH_DEPENDIENTE_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.LBDLH_DEPENDIENTE_KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.LBDLH_DEPENDIENTE_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.LBDLH_DEPENDIENTE_KEY_PASSWORD }}
+        run: |
+          mkdir -p signing output
+          printf '%s' "$KEYSTORE_B64" | base64 -d > signing/release.jks
+          ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name zipalign | sort -V | tail -1)
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$ZIPALIGN" -f 4 android/app/build/outputs/apk/release/app-release-unsigned.apk /tmp/lbdlh-aligned.apk
+          "$APKSIGNER" sign --ks signing/release.jks --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "output/LBDLH-Dependiente-v1.0.5.apk" /tmp/lbdlh-aligned.apk
+          "$APKSIGNER" verify --verbose "output/LBDLH-Dependiente-v1.0.5.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LBDLH-DEPENDIENTE-v1.0.5-SIGNED
+          path: output/LBDLH-Dependiente-v1.0.5.apk
+          if-no-files-found: error
+          retention-days: 30
