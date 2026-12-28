@@ -90,7 +90,6 @@ jobs:
           import android.app.Activity;
           import android.content.Intent;
           import android.net.Uri;
-          import android.util.Base64;
           import androidx.activity.result.ActivityResult;
           import com.getcapacitor.JSObject;
           import com.getcapacitor.Plugin;
@@ -98,32 +97,75 @@ jobs:
           import com.getcapacitor.PluginMethod;
           import com.getcapacitor.annotation.ActivityCallback;
           import com.getcapacitor.annotation.CapacitorPlugin;
+          import java.io.File;
+          import java.io.FileInputStream;
+          import java.io.FileOutputStream;
+          import java.io.InputStream;
           import java.io.OutputStream;
+          import java.util.UUID;
+          import java.util.concurrent.ConcurrentHashMap;
           @CapacitorPlugin(name = "LbdlhFileSave")
           public class LbdlhFileSavePlugin extends Plugin {
-            @PluginMethod public void saveFile(PluginCall call) {
+            private final ConcurrentHashMap<String, FileOutputStream> streams = new ConcurrentHashMap<>();
+            private final ConcurrentHashMap<String, File> files = new ConcurrentHashMap<>();
+            @PluginMethod public void beginSave(PluginCall call) {
               String name=call.getString("name");
-              String mime=call.getString("mimeType","application/octet-stream");
-              String data=call.getString("data");
-              if(name==null||name.trim().isEmpty()||data==null){call.reject("Faltan el nombre o los datos del archivo");return;}
-              Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);
-              intent.addCategory(Intent.CATEGORY_OPENABLE);
-              intent.setType(mime==null?"application/octet-stream":mime);
-              intent.putExtra(Intent.EXTRA_TITLE,name);
-              startActivityForResult(call,intent,"saveFileResult");
-            }
-            @ActivityCallback private void saveFileResult(PluginCall call, ActivityResult result) {
-              if(call==null)return;
-              if(result.getResultCode()!=Activity.RESULT_OK||result.getData()==null||result.getData().getData()==null){JSObject out=new JSObject();out.put("cancelled",true);call.resolve(out);return;}
-              Uri uri=result.getData().getData();
+              if(name==null||name.trim().isEmpty()){call.reject("Falta el nombre del archivo");return;}
               try {
-                String encoded=call.getString("data");
-                byte[] bytes=Base64.decode(encoded,Base64.DEFAULT);
-                try(OutputStream stream=getContext().getContentResolver().openOutputStream(uri,"w")){if(stream==null)throw new IllegalStateException("Android no pudo abrir el archivo de destino");stream.write(bytes);stream.flush();}
-                JSObject out=new JSObject();out.put("saved",true);out.put("uri",uri.toString());call.resolve(out);
-              } catch(Exception e){call.reject("No se pudo escribir el archivo: "+e.getMessage(),e);}
+                File dir=new File(getContext().getCacheDir(),"lbdlh_exports");
+                if(!dir.exists()&&!dir.mkdirs())throw new IllegalStateException("No se pudo preparar el almacenamiento temporal");
+                File file=File.createTempFile("lbdlh_",".tmp",dir);
+                String token=UUID.randomUUID().toString();
+                files.put(token,file);streams.put(token,new FileOutputStream(file,false));
+                JSObject out=new JSObject();out.put("token",token);call.resolve(out);
+              } catch(Exception e){call.reject("No se pudo iniciar el documento: "+e.getMessage(),e);}
+            }
+            @PluginMethod public void appendSaveChunk(PluginCall call) {
+              String token=call.getString("token"),data=call.getString("data");
+              if(token==null||data==null){call.reject("Faltan datos del bloque");return;}
+              FileOutputStream stream=streams.get(token);
+              if(stream==null){call.reject("La sesión de guardado expiró");return;}
+              try {
+                byte[] bytes=android.util.Base64.decode(data,android.util.Base64.DEFAULT);
+                if(bytes.length==0||bytes.length>262144)throw new IllegalArgumentException("Tamaño de bloque no válido");
+                stream.write(bytes);JSObject out=new JSObject();out.put("accepted",bytes.length);call.resolve(out);
+              } catch(Exception e){call.reject("No se pudo transferir un bloque: "+e.getMessage(),e);}
+            }
+            @PluginMethod public void finishSave(PluginCall call) {
+              String token=call.getString("token"),name=call.getString("name");
+              String mime=call.getString("mimeType","application/octet-stream");
+              if(token==null||name==null||name.trim().isEmpty()){call.reject("Faltan los datos finales");return;}
+              FileOutputStream stream=streams.remove(token);File file=files.get(token);
+              if(stream==null||file==null){call.reject("No existe una transferencia completa");return;}
+              try {
+                stream.flush();stream.getFD().sync();stream.close();
+                if(!file.isFile()||file.length()<=0)throw new IllegalStateException("El documento temporal está vacío");
+                call.getData().put("lbdlhTempPath",file.getAbsolutePath());call.getData().put("lbdlhToken",token);
+                Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType(mime==null?"application/octet-stream":mime);intent.putExtra(Intent.EXTRA_TITLE,name);
+                startActivityForResult(call,intent,"saveFileResult");
+              } catch(Exception e){streams.remove(token);files.remove(token);file.delete();call.reject("No se pudo abrir el selector: "+e.getMessage(),e);}
+            }
+            @PluginMethod public void cancelSave(PluginCall call) {String token=call.getString("token");if(token!=null)cleanup(token);call.resolve();}
+            private void cleanup(String token){FileOutputStream stream=streams.remove(token);try{if(stream!=null)stream.close();}catch(Exception ignored){}File file=files.remove(token);if(file!=null&&file.exists())file.delete();}
+            @ActivityCallback private void saveFileResult(PluginCall call, ActivityResult result) {
+              if(call==null)return;String token=call.getData().optString("lbdlhToken","");String path=call.getData().optString("lbdlhTempPath","");
+              File source=path.isEmpty()?null:new File(path);
+              try {
+                if(result==null||result.getResultCode()!=Activity.RESULT_OK||result.getData()==null||result.getData().getData()==null){JSObject out=new JSObject();out.put("cancelled",true);call.resolve(out);return;}
+                if(source==null||!source.isFile()||source.length()<=0)throw new IllegalStateException("Se perdió el documento temporal");
+                Uri uri=result.getData().getData();long written=0;
+                try(InputStream in=new FileInputStream(source);OutputStream out=getContext().getContentResolver().openOutputStream(uri,"w")){
+                  if(out==null)throw new IllegalStateException("Android no pudo abrir el destino");
+                  byte[] buffer=new byte[65536];int n;while((n=in.read(buffer))!=-1){out.write(buffer,0,n);written+=n;}out.flush();
+                }
+                if(written!=source.length())throw new IllegalStateException("Guardado incompleto: "+written+" de "+source.length()+" bytes");
+                JSObject out=new JSObject();out.put("saved",true);out.put("uri",uri.toString());out.put("bytes",written);call.resolve(out);
+              } catch(Exception e){call.reject("No se pudo guardar el documento: "+e.getMessage(),e);}
+              finally{if(source!=null&&source.exists())source.delete();if(!token.isEmpty()){files.remove(token);streams.remove(token);}}
             }
           }
+          JAVA
           JAVA
           python - <<'PY'
           from pathlib import Path
