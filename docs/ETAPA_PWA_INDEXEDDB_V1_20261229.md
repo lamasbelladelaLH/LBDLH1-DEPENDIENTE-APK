@@ -23,3 +23,7 @@
 - Prueba en navegador real del segundo dispositivo: migración, cierre/reapertura, apertura importada, ventas, vale de deuda, pagos, cierre, exportación, restauración y modo offline.
 - Confirmar que el cierre importado en Administrador no duplica ventas ni deudas.
 - Verificar guardado externo y descargas en Android.
+
+
+## Estado de publicación del código
+El código fuente modificado de esta candidata se encuentra empaquetado en los ZIP de prueba generados en el entorno de trabajo de ChatGPT. Este informe sí está registrado en la rama de auditoría; la sustitución completa del archivo fuente en GitHub todavía no está publicada. No considerar este commit documental como una integración de código en el repositorio.
