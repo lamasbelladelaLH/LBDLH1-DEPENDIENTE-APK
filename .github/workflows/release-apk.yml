@@ -242,20 +242,41 @@ jobs:
           if n1!=1 or n2!=1: raise SystemExit("No se pudieron fijar versionCode 105 y versionName 1.0.5")
           p.write_text(s,encoding="utf-8")
           PY
-      - name: Build release APK for compile audit (unsigned)
+      - name: Build release APK
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease
           cd ..
           mkdir -p output
-          cp android/app/build/outputs/apk/release/app-release-unsigned.apk "output/LBDLH-Dependiente-v1.0.5-UNSIGNED-AUDIT.apk"
-          test -s "output/LBDLH-Dependiente-v1.0.5-UNSIGNED-AUDIT.apk"
-          unzip -t "output/LBDLH-Dependiente-v1.0.5-UNSIGNED-AUDIT.apk"
-      - name: Upload unsigned audit artifact (not for installation)
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk "output/LBDLH-Dependiente-v1.0.5-unsigned.apk"
+          test -s "output/LBDLH-Dependiente-v1.0.5-unsigned.apk"
+          unzip -t "output/LBDLH-Dependiente-v1.0.5-unsigned.apk"
+      - name: Sign APK with dedicated release key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.DEPENDIENTE_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.DEPENDIENTE_KEY_ALIAS }}
+          KEYSTORE_PASSWORD: ${{ secrets.DEPENDIENTE_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.DEPENDIENTE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_BASE64"
+          test -n "$KEY_ALIAS"
+          test -n "$KEYSTORE_PASSWORD"
+          test -n "$KEY_PASSWORD"
+          KEYSTORE_PATH="$RUNNER_TEMP/lbdlh-dependiente-release.p12"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" sign --ks "$KEYSTORE_PATH" --ks-type PKCS12 --ks-key-alias "$KEY_ALIAS" --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out "output/LBDLH-Dependiente-v1.0.5.apk" "output/LBDLH-Dependiente-v1.0.5-unsigned.apk"
+          "$APKSIGNER" verify --verbose --print-certs "output/LBDLH-Dependiente-v1.0.5.apk"
+          unzip -t "output/LBDLH-Dependiente-v1.0.5.apk"
+          rm -f "$KEYSTORE_PATH" "output/LBDLH-Dependiente-v1.0.5-unsigned.apk"
+      - name: Upload signed release APK
         uses: actions/upload-artifact@v4
         with:
-          name: LBDLH-DEPENDIENTE-v1.0.5-UNSIGNED-AUDIT
-          path: output/LBDLH-Dependiente-v1.0.5-UNSIGNED-AUDIT.apk
+          name: LBDLH-DEPENDIENTE-v1.0.5-FIRMADA
+          path: output/LBDLH-Dependiente-v1.0.5.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
